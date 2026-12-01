@@ -11,10 +11,15 @@ from urllib.request import Request, urlopen
 from archive import require
 
 CHAIN = "genesis_29-2"
-VERSION = "v1.6.2"
+UPGRADE_139_HEIGHT = 14_122_000
 WITNESSES = ("https://26657.genesisl1.org", "https://genesisl1.rpc.m.anode.team")
 PARAMS = "https://1317.genesisl1.org/cosmos/staking/v1beta1/params"
 TRUST = timedelta(hours=144)
+
+
+def version_at(height):
+    """Release that committed this GenesisL1 application state."""
+    return "v1.6.2.1" if height >= UPGRADE_139_HEIGHT else "v1.6.2"
 
 
 def now():
@@ -84,7 +89,8 @@ def replica(config):
     require(int(data["validator_info"]["voting_power"]) == 0, "Refusing a voting node")
     require(not sync["catching_up"] and -10 < (now()-parse_time(sync["latest_block_time"])).total_seconds() < 120,
             "Replica is catching up or its head is stale")
-    require(rpc(config.rpc, "abci_info")["response"]["version"] == VERSION, "Unsupported GenesisL1 application version")
+    app = rpc(config.rpc, "abci_info")["response"]
+    require(app["version"] == version_at(int(app["last_block_height"])), "Unsupported GenesisL1 application version")
     return {"pid": pid, "height": int(sync["latest_block_height"]), "node_id": config.node_id}
 
 

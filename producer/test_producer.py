@@ -134,6 +134,7 @@ class ProducerTest(unittest.TestCase):
             (self.files/"0").write_bytes(self.chunks[0])
             p.publish(c)
             manifest = p.read(c.latest)
+            self.assertEqual(manifest["version"], "v1.6.2")
             f = c.public/manifest["file"]
             self.assertEqual(p.sha(f),manifest["sha256"])
             self.assertTrue((c.public/(manifest["file"]+".sha256")).is_file())
@@ -238,6 +239,16 @@ class ProducerTest(unittest.TestCase):
         self.assertEqual(requested, [archive.archive_space(members)])
         self.assertGreater(requested[0], actual)
         self.assertGreater(archive.archive_space([1] * 1000), archive.archive_space([1000]))
+
+    def test_post_upgrade_manifest_uses_checkpoint_release(self):
+        height = 14_122_000
+        snap = dict(self.snap, height=height)
+        (self.dest / "100").rename(self.dest / str(height))
+        (self.dest / "snapshot.pb").write_bytes(archive.sdk_metadata(snap)[0])
+        p.put(self.c.ready, {"snapshot":snap, "proof":self.proof})
+        with patch.object(p, "agree", return_value=self.proof), patch.object(self.c, "space"):
+            p.publish(self.c)
+        self.assertEqual(p.read(self.c.latest)["version"], "v1.6.2.1")
 
     def test_real_sdk_import(self):
         binary = os.getenv("GENESISD_TEST")

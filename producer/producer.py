@@ -20,7 +20,7 @@ from urllib.parse import urlsplit
 import archive
 from archive import require
 from capture import TABLE, freeze
-from chain import CHAIN, VERSION, WITNESSES, agree, now, parse_time, replica
+from chain import CHAIN, WITNESSES, agree, now, parse_time, replica, version_at
 
 GIB = 1024**3
 JOB = "current-build"
@@ -470,7 +470,7 @@ def publish(c):
             else:
                 os.link(temp, archive_path)
             manifest = {"publisher_schema": "beehive-native-v1", "chain_id": CHAIN, "operator": c.operator,
-                        "version": VERSION, "snapshot_height": h, "snapshot_format": 3,
+                        "version": version_at(h), "snapshot_height": h, "snapshot_format": 3,
                         "artifact_type": "Cosmos SDK portable native snapshot archive",
                         "file": name, "url": c.base+"/"+name, "checksum_url": c.base+"/"+name+".sha256",
                         "published_at_utc": now().isoformat(), **proof, **details,

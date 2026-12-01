@@ -20,6 +20,7 @@ from urllib.parse import urljoin, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
 
 CHAIN = "genesis_29-2"
+UPGRADE_139_HEIGHT = 14_122_000
 BASE = "https://l1-snapshots.bee-hive.work:8545/"
 RPCS = ("https://26657.genesisl1.org", "https://rpc.genesisl1.firsttensor.com")
 LC_HEIGHT = 13985500
@@ -72,7 +73,7 @@ def provider_url(url, provider):
 def artifact(source, manifest):
     provider_url(manifest, source)
     m = json.loads(read_url(manifest, 128*1024))
-    require(m["chain_id"] == CHAIN and m["version"].lstrip("v") == "1.6.2", "incompatible chain or binary")
+    require(m["chain_id"] == CHAIN, "incompatible chain")
     filename = m["file"]
     require(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", filename), "invalid archive filename")
     native = filename.endswith(".tar.gz") and m.get("snapshot_format") == 3
@@ -88,7 +89,10 @@ def artifact(source, manifest):
     h = m["snapshot_height" if native else "height"]
     size = m["bytes"]
     require(type(h) is int and 0 < h < 2**53 and type(size) is int and 0 < size <= 8*1024**4, "invalid height/size")
-    row = dict(id=source, kind="native" if native else "full", file=filename, url=url, bytes=size,
+    version = release_at(h)
+    require(isinstance(m["version"], str) and m["version"].removeprefix("v") == version[1:],
+            "incompatible genesisd version for snapshot height")
+    row = dict(id=source, kind="native" if native else "full", file=filename, url=url, bytes=size, version=version,
                height=h, sha256=digest(m["sha256"]).lower(), app_hash=digest(m["snapshot_app_hash" if native else "app_hash"]))
     if native:
         a = m["fixed_trust_anchor"]
@@ -102,6 +106,17 @@ def artifact(source, manifest):
         row["block_hash"] = digest(m["block_hash"])
     require(head(url) == size, "remote size disagrees with manifest")
     return row
+
+
+def release_at(height):
+    require(type(height) is int and 0 < height < 2**53, "invalid snapshot height")
+    return "v1.6.2.1" if height >= UPGRADE_139_HEIGHT else "v1.6.2"
+
+
+def plan_release(plan):
+    release = release_at(plan["height"])
+    require(plan.get("version", release) == release, "pinned plan version disagrees with snapshot height")
+    return release
 
 
 class Links(HTMLParser):
@@ -527,6 +542,7 @@ def verify_head(local, height):
 def main():
     action, *args = sys.argv[1:]
     if action=="catalog": print(json.dumps(catalogue(*args)))
+    elif action=="release": print(plan_release(json.loads(args[0])))
     elif action=="download-url": print(download_url(json.loads(args[0])))
     elif action=="inspect": inspect(Path(args[0]))
     elif action=="target": check_target(Path(args[0]),Path(args[1]).resolve())

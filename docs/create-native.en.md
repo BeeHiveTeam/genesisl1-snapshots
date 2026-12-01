@@ -1,6 +1,6 @@
 # Create and publish GenesisL1 Native snapshots
 
-This procedure exports mainnet `genesis_29-2` from an already synchronized, dedicated, **nonsigning** `genesisd v1.6.2` replica using classic IAVL and GoLevelDB. It works while the replica is running. Its `snapshot-interval` can stay at zero. MemIAVL, Pebble and remote gRPC donors require another export method.
+This procedure exports mainnet `genesis_29-2` from a synchronized, dedicated **nonsigning** replica using classic IAVL and GoLevelDB. From block 14,122,000 the producer expects `genesisd v1.6.2.1`. Earlier checkpoints use `v1.6.2`. The replica stays online during export and its `snapshot-interval` can stay at zero. MemIAVL, Pebble and remote gRPC donors require another export method.
 
 ## 1. Check your replica and disk
 

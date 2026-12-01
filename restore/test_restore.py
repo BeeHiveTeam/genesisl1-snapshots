@@ -106,6 +106,40 @@ class BootstrapTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,"size"):
                 helper.artifact("beehive-native","https://example.org/latest.json")
 
+    def test_native_manifests_and_saved_plans_use_release_at_snapshot_height(self):
+        manifest = dict(chain_id=helper.CHAIN, file="native.tar.gz", snapshot_format=3, bytes=7,
+                        sha256="11"*32, snapshot_app_hash="22"*32, chunk_count=1,
+                        fixed_trust_anchor=dict(trust_period="144h", height=14_121_995, hash="33"*32,
+                                                expires_at_utc="2100-01-01T00:00:00Z"))
+        with patch.multiple(helper, read_url=lambda *_: json.dumps(manifest).encode(), head=lambda _: 7):
+            for height, expected, wrong in ((14_121_999, "v1.6.2", "v1.6.2.1"),
+                                            (14_122_000, "v1.6.2.1", "v1.6.2")):
+                with self.subTest(height=height):
+                    manifest.update(snapshot_height=height, version=expected.removeprefix("v"))
+                    plan = helper.artifact("beehive-native", "https://example.org/latest.json")
+                    self.assertEqual(helper.plan_release(plan), expected)
+                    self.assertEqual(helper.plan_release({"height": height}), expected)
+                    with self.assertRaisesRegex(ValueError, "pinned plan version"):
+                        helper.plan_release(dict(plan, version=wrong))
+                    for bad in (wrong, "v9.0", "vv" + expected[1:]):
+                        manifest["version"] = bad
+                        with self.assertRaisesRegex(ValueError, "version"):
+                            helper.artifact("beehive-native", "https://example.org/latest.json")
+
+    def test_local_binary_must_match_selected_release(self):
+        node = self.root / "genesisd"
+        node.write_text("#!/bin/sh\necho v1.6.2.1\n")
+        node.chmod(0o700)
+        invocation = 'job=$1; bin_arg="$job/genesisd"; get_binary "$2"'
+        accepted = bash(invocation, self.root, "v1.6.2.1")
+        self.assertEqual(accepted.returncode, 0, accepted.stderr)
+        rejected = bash(invocation, self.root, "v1.6.2")
+        self.assertNotEqual(rejected.returncode, 0)
+        self.assertIn("requires genesisd v1.6.2; found v1.6.2.1", rejected.stderr)
+        unknown = bash(invocation, self.root, "v9.0")
+        self.assertNotEqual(unknown.returncode, 0)
+        self.assertIn("Unsupported genesisd release", unknown.stderr)
+
     def test_discovery_uses_links_published_by_firsttensor(self):
         page=b'<a href="/snapshots/latest.json">Current snapshot</a>'
         with patch.multiple(helper,read_url=lambda *_:page,artifact=lambda provider,url:(provider,url)):

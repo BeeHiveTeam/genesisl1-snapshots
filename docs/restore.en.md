@@ -4,6 +4,8 @@ Use a Linux host with Bash, Python 3.11+, `curl`, `jq`, `flock`, `sha256sum`, `t
 
 ## Choosing directories
 
+The plan shows the binary required by the snapshot height. For a fresh mainnet node, choose a snapshot at or above block 14,122,000 to start directly with `genesisd v1.6.2.1`. An earlier snapshot starts with `v1.6.2` and requires a separate binary upgrade when replay reaches that block.
+
 You choose which node to inspect and which disk to restore to. For each path option you omit, the script uses the default shown below, under the home directory of the user running the command. The `--source auto` option selects the snapshot source.
 
 | Option | Purpose | Default |

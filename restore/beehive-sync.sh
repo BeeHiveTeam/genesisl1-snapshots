@@ -40,6 +40,7 @@ from urllib.parse import urljoin, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
 
 CHAIN = "genesis_29-2"
+UPGRADE_139_HEIGHT = 14_122_000
 BASE = "https://l1-snapshots.bee-hive.work:8545/"
 RPCS = ("https://26657.genesisl1.org", "https://rpc.genesisl1.firsttensor.com")
 LC_HEIGHT = 13985500
@@ -92,7 +93,7 @@ def provider_url(url, provider):
 def artifact(source, manifest):
     provider_url(manifest, source)
     m = json.loads(read_url(manifest, 128*1024))
-    require(m["chain_id"] == CHAIN and m["version"].lstrip("v") == "1.6.2", "incompatible chain or binary")
+    require(m["chain_id"] == CHAIN, "incompatible chain")
     filename = m["file"]
     require(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", filename), "invalid archive filename")
     native = filename.endswith(".tar.gz") and m.get("snapshot_format") == 3
@@ -108,7 +109,10 @@ def artifact(source, manifest):
     h = m["snapshot_height" if native else "height"]
     size = m["bytes"]
     require(type(h) is int and 0 < h < 2**53 and type(size) is int and 0 < size <= 8*1024**4, "invalid height/size")
-    row = dict(id=source, kind="native" if native else "full", file=filename, url=url, bytes=size,
+    version = release_at(h)
+    require(isinstance(m["version"], str) and m["version"].removeprefix("v") == version[1:],
+            "incompatible genesisd version for snapshot height")
+    row = dict(id=source, kind="native" if native else "full", file=filename, url=url, bytes=size, version=version,
                height=h, sha256=digest(m["sha256"]).lower(), app_hash=digest(m["snapshot_app_hash" if native else "app_hash"]))
     if native:
         a = m["fixed_trust_anchor"]
@@ -122,6 +126,17 @@ def artifact(source, manifest):
         row["block_hash"] = digest(m["block_hash"])
     require(head(url) == size, "remote size disagrees with manifest")
     return row
+
+
+def release_at(height):
+    require(type(height) is int and 0 < height < 2**53, "invalid snapshot height")
+    return "v1.6.2.1" if height >= UPGRADE_139_HEIGHT else "v1.6.2"
+
+
+def plan_release(plan):
+    release = release_at(plan["height"])
+    require(plan.get("version", release) == release, "pinned plan version disagrees with snapshot height")
+    return release
 
 
 class Links(HTMLParser):
@@ -547,6 +562,7 @@ def verify_head(local, height):
 def main():
     action, *args = sys.argv[1:]
     if action=="catalog": print(json.dumps(catalogue(*args)))
+    elif action=="release": print(plan_release(json.loads(args[0])))
     elif action=="download-url": print(download_url(json.loads(args[0])))
     elif action=="inspect": inspect(Path(args[0]))
     elif action=="target": check_target(Path(args[0]),Path(args[1]).resolve())
@@ -598,7 +614,7 @@ Options
   --manifest URL       LCserve or FirstTensor HTTPS manifest in BeeHive format
                        (see https://l1-snapshots.bee-hive.work:8545/native/latest.json)
   --port-base PORT     three loopback ports (automatic selection starts at 36656)
-  --bin PATH           use this genesisd v1.6.2, otherwise use PATH or the official release
+  --bin PATH           use a genesisd matching the snapshot height (shown by --plan)
   --yes                accept the displayed plan without a terminal prompt
 
 Run in tmux for long transfers. Repeat the same command to resume. Use Ctrl+C to stop
@@ -643,6 +659,16 @@ choose() {
 }
 
 get_binary() {
+    local release=$1 archive_sha binary_sha version
+    case "$release" in
+        v1.6.2)
+            archive_sha=1ee5232c372851aab81d95ee8f4cb08606c3efbb4aadcee227482a3cb46b75af
+            binary_sha=ff126ed1cd19e3d604f9a822302b920ee20c6b68868796d2aab3c4f2d8d0f1f0 ;;
+        v1.6.2.1)
+            archive_sha=7ae800de3acc36ac51d6c5feaaee2b0e183869837f2ea3dabe73a5e025dc840e
+            binary_sha=53bbf99351b0d870c678d78b48a987babab034f785c6e313201287d387277382 ;;
+        *) die "Unsupported genesisd release: $release" ;;
+    esac
     if [[ -n $bin_arg ]]; then
         binary=$(realpath -e -- "$bin_arg") || die "genesisd binary not found"
     elif command -v genesisd >/dev/null; then
@@ -651,24 +677,23 @@ get_binary() {
         binary="$job/genesisd"
         if [[ ! -e $binary ]]; then
             [[ $(uname -sm) == "Linux x86_64" ]] || die "Supply your platform's genesisd with --bin"
-            printf '%s\n' 'Downloading the official GenesisL1 v1.6.2 binary.'
-            https_get https://github.com/GenesisL1/genesis-crypto/releases/download/v1.6.2/genesis_1.6.2_Linux_x86_64.tar.gz \
+            printf 'Downloading the official GenesisL1 %s binary.\n' "$release"
+            https_get "https://github.com/GenesisL1/genesis-crypto/releases/download/$release/genesis_${release#v}_Linux_x86_64.tar.gz" \
                 "$job/release.part" 150000000
-            check_sha "$job/release.part" 1ee5232c372851aab81d95ee8f4cb08606c3efbb4aadcee227482a3cb46b75af || die "Release SHA-256 mismatch"
+            check_sha "$job/release.part" "$archive_sha" || die "Release SHA-256 mismatch"
             tar xOzf "$job/release.part" ./bin/genesisd >"$job/genesisd.part"
-            check_sha "$job/genesisd.part" ff126ed1cd19e3d604f9a822302b920ee20c6b68868796d2aab3c4f2d8d0f1f0 || die "Binary SHA-256 mismatch"
+            check_sha "$job/genesisd.part" "$binary_sha" || die "Binary SHA-256 mismatch"
             chmod 700 -- "$job/genesisd.part"
             mv -T -- "$job/genesisd.part" "$binary"
         fi
-        check_sha "$binary" ff126ed1cd19e3d604f9a822302b920ee20c6b68868796d2aab3c4f2d8d0f1f0 || die "Cached binary SHA-256 mismatch"
+        check_sha "$binary" "$binary_sha" || die "Cached binary SHA-256 mismatch"
     fi
-    local version
     # This release also opens ~/.genesis while constructing its CLI, even for "version".
     # Give just the child process its own real home as well as an explicit --home.
     mkdir -p -- "$job/account"
     daemon=(env "HOME=$job/account" "$binary")
     version=$("${daemon[@]}" version) || die "Cannot run genesisd"
-    [[ ${version#v} == 1.6.2 ]] || die "This release supports genesisd v1.6.2; found $version"
+    [[ ${version#v} == "${release#v}" ]] || die "This snapshot requires genesisd $release; found $version"
 }
 
 prepare_home() {
@@ -905,7 +930,7 @@ main() {
     if [[ $action != list ]]; then support inspect "$observed"; fi
     [[ $action != check ]] || return 0
     need jq
-    local catalog plan job node archive phase kind height binary room needed size existing filename
+    local catalog plan job node archive phase kind height binary release room needed size existing filename
     local -a daemon
     if [[ $action == list ]]; then catalog=$(support catalog "$source" "$manifest"); show_sources; return; fi
     [[ $port =~ ^[1-9][0-9]{3,4}$ ]] || die "Invalid port number"
@@ -926,10 +951,11 @@ main() {
     filename=$(field file); height=$(field height); kind=$(field kind); size=$(field bytes)
     [[ $filename =~ ^[a-zA-Z0-9][a-zA-Z0-9._-]*$ && $height =~ ^[1-9][0-9]{0,14}$ && $size =~ ^[1-9][0-9]{0,13}$ ]] || die "Invalid pinned snapshot metadata"
     [[ $kind == full || $kind == native ]] || die "Unknown snapshot format"
+    release=$(support release "$plan") || die "Cannot select a genesisd release for this plan"
     node="$job/node"; archive="$job/$filename"
     [[ ! -L $archive && ! -L $archive.part ]] || die "Unexpected symlink in archive cache"
     [[ $kind != full ]] || need lz4
-    printf 'Selected %s, %s, height %s, %s bytes.\nTarget %s   RPC 127.0.0.1:%s\n' "$(field id)" "$kind" "$height" "$size" "$job" "$((port+1))"
+    printf 'Selected %s, %s, height %s, %s bytes, genesisd %s.\nTarget %s   RPC 127.0.0.1:%s\n' "$(field id)" "$kind" "$height" "$size" "$release" "$job" "$((port+1))"
     if [[ $action == plan ]]; then
         if (( previous )); then printf '%s\n' 'Showing the existing pinned job.'; fi
         return 0
@@ -961,7 +987,7 @@ main() {
         if [[ $kind == native ]]; then needed=$((size + 380*1024*1024*1024)); else needed=$((size+size*115/100+10*1024*1024*1024)); fi
         (( room+existing >= needed )) || die "Available space is below the estimate of $needed bytes including the download and restored database"
     fi
-    get_binary
+    get_binary "$release"
     if [[ $phase == new ]]; then prepare_home; fi
     local expected_identity live_identity
     expected_identity=$(cat -- "$node/.beehive-created-identity")

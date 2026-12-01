@@ -162,23 +162,28 @@ class ReplicaChecks(unittest.TestCase):
         for field, value, valid in ((None,None,True), ("network","wrong",False), ("id","other",False),
                                     ("voting_power","1",False), ("catching_up",True,False),
                                     ("age",120,False), ("age",-10,False), ("age",119,True),
-                                    ("version","v0",False)):
+                                    ("version","v0",False), ("height",14_122_000,False),
+                                    ("release_at_height",(14_122_000,"v1.6.2.1"),True),
+                                    ("release_at_height",(14_121_999,"v1.6.2.1"),False)):
             with self.subTest(field=field,value=value):
                 conf = {"network":chain.CHAIN,"id":cfg.node_id,"voting_power":"0","catching_up":False,
-                        "age":0,"version":chain.VERSION}
-                if field:
+                        "age":0,"version":"v1.6.2","height":42}
+                if field == "release_at_height":
+                    conf["height"],conf["version"] = value
+                elif field:
                     conf[field] = value
                 response = {"node_info":{"id":conf["id"],"network":conf["network"]},
-                            "sync_info":{"catching_up":conf["catching_up"], "latest_block_height":"42",
+                            "sync_info":{"catching_up":conf["catching_up"], "latest_block_height":str(conf["height"]),
                                          "latest_block_time":(now-timedelta(seconds=conf["age"])).isoformat()},
                             "validator_info":{"voting_power":conf["voting_power"]}}
                 def rpc(endpoint, method):
                     self.assertEqual(endpoint, cfg.rpc)
-                    return {"status":response,"abci_info":{"response":{"version":conf["version"]}}}[method]
+                    return {"status":response,"abci_info":{"response":{"version":conf["version"],
+                            "last_block_height":str(conf["height"])}}}[method]
                 with patch.object(chain,"local_pid",return_value=74) as owner, patch.object(chain,"rpc",rpc), \
                      patch.object(chain,"now",return_value=now):
                     if valid:
-                        self.assertEqual(chain.replica(cfg),{"pid":74,"height":42,"node_id":"abcd"})
+                        self.assertEqual(chain.replica(cfg),{"pid":74,"height":conf["height"],"node_id":"abcd"})
                     else:
                         with self.assertRaises(ValueError):
                             chain.replica(cfg)

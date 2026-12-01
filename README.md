@@ -1,6 +1,6 @@
 # BeeHive GenesisL1 snapshots
 
-Tools for creating a portable Cosmos SDK Native snapshot of GenesisL1 mainnet and restoring a new node from a published snapshot. The supported chain is `genesis_29-2`, with `genesisd v1.6.2` and SDK snapshot format 3.
+Tools for creating a portable Cosmos SDK Native snapshot of GenesisL1 mainnet and restoring a new node from a published snapshot. The chain is `genesis_29-2` and the SDK snapshot format is 3. Checkpoints from block 14,122,000 onward use `genesisd v1.6.2.1`. Earlier checkpoints use `v1.6.2`.
 
 | Task | English | Русский |
 | --- | --- | --- |
